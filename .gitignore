@@ -1,0 +1,7 @@
+*.tgz
+charts/*/charts/
+.idea/
+.vscode/
+.DS_Store
+*.log
+rendered/

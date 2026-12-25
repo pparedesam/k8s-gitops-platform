@@ -1,0 +1,8 @@
+{{ include "spring-service.fullname" . }} is deployed in namespace {{ .Release.Namespace }}.
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "spring-service.fullname" . }} 8080:{{ .Values.service.port }}
+  curl localhost:8080{{ .Values.probes.path.readiness }}
+{{- if not .Values.existingSecret }}
+
+WARNING: existingSecret is empty, the service starts without database credentials.
+{{- end }}

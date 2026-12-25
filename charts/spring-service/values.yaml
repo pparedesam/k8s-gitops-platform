@@ -1,0 +1,130 @@
+# Defaults are safe for production; environment files only override what differs.
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 2
+
+image:
+  repository: ghcr.io/pparedesam/fund-ledger-service
+  # Defaults to the chart appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+service:
+  type: ClusterIP
+  port: 8080
+
+containerPort: 8080
+
+# Non-secret configuration, exposed as environment variables through a ConfigMap.
+config:
+  SPRING_PROFILES_ACTIVE: prod
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+
+# Secrets are never rendered by the chart: point to a Secret managed outside Git
+# (External Secrets, Sealed Secrets, or kubectl in a lab). Its keys become env vars.
+existingSecret: ""
+
+extraEnv: []
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 768Mi
+
+probes:
+  path:
+    liveness: /actuator/health/liveness
+    readiness: /actuator/health/readiness
+  startup:
+    periodSeconds: 5
+    failureThreshold: 36   # up to 3 minutes for JVM start + Flyway migrations
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 2
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 5
+    timeoutSeconds: 2
+    failureThreshold: 3
+
+# Give load balancers time to stop routing before the JVM shuts down gracefully.
+lifecycle:
+  preStopSleepSeconds: 10
+terminationGracePeriodSeconds: 45
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: ""
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  privileged: false
+  capabilities:
+    drop: ["ALL"]
+
+# Writable scratch space required by Tomcat and the JVM with a read-only root filesystem.
+tmpVolume:
+  sizeLimit: 256Mi
+
+serviceMonitor:
+  enabled: false
+  path: /actuator/prometheus
+  interval: 30s
+  scrapeTimeout: 10s
+  labels: {}
+
+networkPolicy:
+  enabled: true
+  # Namespaces allowed to reach the HTTP port (besides pods of this release).
+  allowedNamespaces:
+    - monitoring
+  # Extra egress rules, e.g. the database. DNS and same-release traffic are always allowed.
+  extraEgress: []
+
+# Optional scheduled jobs (e.g. alert or integrity checks). Each entry renders a CronJob.
+cronJobs: []
+#  - name: ledger-integrity
+#    schedule: "*/15 * * * *"
+#    image: curlimages/curl:8.10.1
+#    command: ["/bin/sh", "-c"]
+#    args: ["curl -fsS http://fund-ledger-spring-service:8080/api/v1/ledger/trial-balance"]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+topologySpreadConstraints:
+  enabled: true
+  maxSkew: 1
+  topologyKey: kubernetes.io/hostname
