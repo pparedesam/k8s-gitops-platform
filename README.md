@@ -15,7 +15,7 @@ Every new microservice tends to get its own copy-pasted manifests: missing start
 
 1. **Three probes, each with a job** — `startupProbe` gives the JVM and Flyway up to 3 minutes; liveness and readiness then use Spring Boot's dedicated `/actuator/health/{liveness,readiness}` groups so a slow database takes the pod out of rotation instead of restarting it.
 2. **Secure by default** — non-root UID 10001, `readOnlyRootFilesystem` with an `emptyDir` for `/tmp`, all capabilities dropped, `seccomp: RuntimeDefault`, no service-account token, and a default-deny `NetworkPolicy` that only opens DNS, same-release traffic, monitoring and the database.
-3. **Secrets never live in the chart** — it only references an `existingSecret` (External Secrets in prod, a generated lab secret in kind).
+3. **Secrets never live in the chart** — it only references an `existingSecret` (External Secrets in prod, a random one-off lab secret in kind).
 4. **Graceful, safe rollouts** — `maxUnavailable: 0`, a `preStop` sleep before Spring's graceful shutdown, config checksum annotations to roll pods on ConfigMap changes, a PDB and zone spreading in prod, and HPA scale-down stabilisation to absorb JVM warm-up spikes.
 5. **Scheduled checks as CronJobs from the same chart** — e.g. a `ledger-integrity` job verifies the ledger nets to zero every 15 minutes; a failed run fires an alert.
 6. **Everything is validated before it reaches a cluster** — CI runs `helm lint --strict` and pipes `helm template` for every environment into `kubeconform -strict` (including CRDs such as `ServiceMonitor`, `PrometheusRule` and Argo CD `Application`).
@@ -79,4 +79,4 @@ Kubernetes · Helm 3 · Argo CD · kind · Prometheus Operator (kube-prometheus-
 
 - Progressive delivery with Argo Rollouts (canary gated on the error-rate and p95 queries already used by the alerts).
 - Kyverno policies enforcing the same security baseline on every namespace, not just this chart.
-- SLO burn-rate alerts (multi-window) generated from an SLO definition instead of static thresholds.
+- SLO burn-rate alerts (multi-window) derived from an SLO definition instead of static thresholds.
