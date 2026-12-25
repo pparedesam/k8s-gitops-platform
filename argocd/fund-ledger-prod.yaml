@@ -1,0 +1,23 @@
+# Prod is synced manually after the dev rollout is verified.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fund-ledger-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/pparedesam/k8s-gitops-platform.git
+    targetRevision: main
+    path: charts/spring-service
+    helm:
+      releaseName: fund-ledger
+      valueFiles:
+        - values-prod.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fund-ledger-prod
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
