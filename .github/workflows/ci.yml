@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  HELM_VERSION: v3.16.2
+  KUBECONFORM_VERSION: v0.6.7
+  KUBERNETES_VERSION: 1.30.0
+  CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Install kubeconform
+        run: |
+          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | tar -xz -C /usr/local/bin kubeconform
+          kubeconform -v
+
+      - name: Helm lint
+        run: |
+          for values in values.yaml values-dev.yaml values-prod.yaml; do
+            helm lint charts/spring-service --strict -f "charts/spring-service/$values"
+          done
+
+      - name: Render and validate manifests
+        run: |
+          for values in values.yaml values-dev.yaml values-prod.yaml; do
+            echo "::group::$values"
+            helm template fund-ledger charts/spring-service -n fund-ledger -f "charts/spring-service/$values" \
+              | kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
+                  -schema-location default -schema-location "$CRD_SCHEMAS"
+            echo "::endgroup::"
+          done
+
+      - name: Validate plain manifests
+        run: |
+          kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
+            -schema-location default -schema-location "$CRD_SCHEMAS" \
+            observability/alerts argocd scripts/dev
+
+      - name: Validate dashboard JSON
+        run: jq -e '.panels | length > 0' observability/grafana/*.json > /dev/null
+
+      - name: Lint shell scripts
+        run: shellcheck -S warning scripts/*.sh
