@@ -1,0 +1,72 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: spring-service-alerts
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: k8s-gitops-platform
+spec:
+  groups:
+    - name: spring-service.http
+      rules:
+        - alert: SpringServiceHighErrorRate
+          expr: |
+            sum by (namespace, application) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+              /
+            sum by (namespace, application) (rate(http_server_requests_seconds_count[5m]))
+              > 0.05
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.application }} returns more than 5% of 5xx responses"
+            description: "Error ratio is {{ $value | humanizePercentage }} in {{ $labels.namespace }} over the last 5 minutes."
+        - alert: SpringServiceHighLatencyP95
+          expr: |
+            histogram_quantile(0.95,
+              sum by (namespace, application, le) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[5m]))
+            ) > 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.application }} p95 latency above 1s"
+            description: "p95 latency is {{ $value | humanizeDuration }} in {{ $labels.namespace }}."
+        - alert: SpringServiceDown
+          expr: up{container=~".+", endpoint="http"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Prometheus cannot scrape {{ $labels.pod }}"
+            description: "Target {{ $labels.instance }} in {{ $labels.namespace }} has been down for 2 minutes."
+    - name: spring-service.runtime
+      rules:
+        - alert: SpringServicePodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{container=~".*-service"}[15m]) > 2
+          for: 0m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} restarted {{ $value | humanize }} times in 15 minutes"
+            description: "Check OOMKilled status and liveness probe failures: kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}"
+        - alert: SpringServiceJvmHeapPressure
+          expr: |
+            sum by (namespace, application, pod) (jvm_memory_used_bytes{area="heap"})
+              /
+            sum by (namespace, application, pod) (jvm_memory_max_bytes{area="heap"} > 0)
+              > 0.9
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} heap usage above 90%"
+            description: "Heap is at {{ $value | humanizePercentage }}; risk of GC thrashing or OOM."
+        - alert: ScheduledCheckFailed
+          expr: kube_job_status_failed{job_name=~".*-service-.*"} > 0
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Scheduled check {{ $labels.job_name }} failed"
+            description: "A CronJob run failed in {{ $labels.namespace }}; for ledger-integrity this means the ledger does not net to zero."
