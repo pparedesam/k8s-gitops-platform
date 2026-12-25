@@ -1,0 +1,62 @@
+{{- range .Values.cronJobs }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-%s" (include "spring-service.fullname" $) .name | trunc 52 | trimSuffix "-" }}
+  labels:
+    {{- include "spring-service.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: job
+spec:
+  schedule: {{ .schedule | quote }}
+  timeZone: {{ .timeZone | default "America/Lima" | quote }}
+  concurrencyPolicy: {{ .concurrencyPolicy | default "Forbid" }}
+  startingDeadlineSeconds: {{ .startingDeadlineSeconds | default 300 }}
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  suspend: {{ .suspend | default false }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .backoffLimit | default 1 }}
+      activeDeadlineSeconds: {{ .activeDeadlineSeconds | default 600 }}
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            {{- include "spring-service.labels" $ | nindent 12 }}
+            app.kubernetes.io/component: job
+            spring-service/cronjob: {{ .name | quote }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "spring-service.serviceAccountName" $ }}
+          automountServiceAccountToken: false
+          securityContext:
+            {{- toYaml $.Values.podSecurityContext | nindent 12 }}
+          containers:
+            - name: {{ .name }}
+              image: {{ .image | default (include "spring-service.image" $) | quote }}
+              imagePullPolicy: {{ $.Values.image.pullPolicy }}
+              {{- with .command }}
+              command:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              {{- with .args }}
+              args:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              {{- if not .image }}
+              envFrom:
+                {{- include "spring-service.envFrom" $ | nindent 16 }}
+              {{- end }}
+              resources:
+                {{- toYaml (.resources | default (dict "requests" (dict "cpu" "50m" "memory" "64Mi") "limits" (dict "memory" "128Mi"))) | nindent 16 }}
+              securityContext:
+                {{- toYaml $.Values.securityContext | nindent 16 }}
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+{{- end }}

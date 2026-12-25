@@ -1,0 +1,67 @@
+# Production: HA across nodes, autoscaling, monitoring and a locked-down network.
+image:
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+nameOverride: fund-ledger-service
+fullnameOverride: fund-ledger-service
+
+config:
+  SPRING_PROFILES_ACTIVE: prod
+  DB_URL: jdbc:postgresql://10.20.0.5:5432/fundledger?sslmode=require
+  FUND_LEDGER_CUT_OFF: "13:00"
+  FUND_LEDGER_ZONE: America/Lima
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC"
+
+# Created by External Secrets from the cloud secret manager; holds DB_USER and DB_PASSWORD.
+existingSecret: fund-ledger-db
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 768Mi
+  limits:
+    memory: 1Gi
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 65
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2
+
+topologySpreadConstraints:
+  enabled: true
+  maxSkew: 1
+  topologyKey: topology.kubernetes.io/zone
+
+serviceMonitor:
+  enabled: true
+  interval: 15s
+
+networkPolicy:
+  enabled: true
+  allowedNamespaces:
+    - monitoring
+    - ingress-nginx
+  extraEgress:
+    - to:
+        - ipBlock:
+            cidr: 10.20.0.5/32
+      ports:
+        - port: 5432
+          protocol: TCP
+
+cronJobs:
+  - name: ledger-integrity
+    schedule: "*/15 * * * *"
+    image: curlimages/curl:8.10.1
+    command: ["/bin/sh", "-c"]
+    args:
+      - >-
+        curl -fsS http://fund-ledger-service:8080/api/v1/ledger/trial-balance
+        | grep -Eq '"net":0(\.0+)?[,}]'
+        || { echo "ledger is out of balance"; exit 1; }

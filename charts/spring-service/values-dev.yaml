@@ -1,0 +1,59 @@
+# Local kind cluster: one replica, small footprint, in-cluster PostgreSQL.
+replicaCount: 1
+
+nameOverride: fund-ledger-service
+fullnameOverride: fund-ledger-service
+
+image:
+  tag: latest
+  pullPolicy: IfNotPresent
+
+config:
+  SPRING_PROFILES_ACTIVE: dev
+  DB_URL: jdbc:postgresql://postgres:5432/fundledger
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1"
+
+existingSecret: fund-ledger-db
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+
+podDisruptionBudget:
+  enabled: false
+
+topologySpreadConstraints:
+  enabled: false
+
+serviceMonitor:
+  enabled: true
+
+networkPolicy:
+  enabled: true
+  allowedNamespaces:
+    - monitoring
+  extraEgress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: postgres
+      ports:
+        - port: 5432
+          protocol: TCP
+
+cronJobs:
+  - name: ledger-integrity
+    schedule: "*/5 * * * *"
+    image: curlimages/curl:8.10.1
+    command: ["/bin/sh", "-c"]
+    args:
+      - >-
+        curl -fsS http://fund-ledger-service:8080/api/v1/ledger/trial-balance
+        | grep -Eq '"net":0(\.0+)?[,}]'
+        || { echo "ledger is out of balance"; exit 1; }
